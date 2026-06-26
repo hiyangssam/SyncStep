@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SyncStep - 실시간 수강생 진도 체크</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        .brand-text {
+            background: linear-gradient(135deg, var(--primary-blue), var(--accent-mint));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        /* 수강생 전용 대형 버튼 인터랙션 */
+        .check-btn-pulse {
+            box-shadow: 0 0 0 0 rgba(0, 84, 166, 0.4);
+            animation: pulse 2.5s infinite;
+        }
+        @keyframes pulse {
+            0% {
+                box-shadow: 0 0 0 0 rgba(0, 84, 166, 0.4);
+            }
+            70% {
+                box-shadow: 0 0 0 15px rgba(0, 84, 166, 0);
+            }
+            100% {
+                box-shadow: 0 0 0 0 rgba(0, 84, 166, 0);
+            }
+        }
+    </style>
+</head>
+<body class="bg-[#F8F9FA] text-[#212529] min-h-screen flex flex-col justify-between">
+
+    <!-- 상단 심플 헤더 -->
+    <header class="bg-white border-b border-[#e9ecef]">
+        <div class="max-w-xl mx-auto px-6 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span class="bg-[#0054a6] text-white p-1.5 rounded-lg">
+                    <i data-lucide="graduation-cap" class="w-4.5 h-4.5"></i>
+                </span>
+                <span class="font-bold text-base brand-text">SyncStep</span>
+            </div>
+            <!-- 수강생 닉네임 표시부 (로그인 전엔 숨김) -->
+            <div id="user-info-bar" class="hidden flex items-center gap-2">
+                <span class="text-xs font-semibold text-gray-500 bg-gray-50 border border-gray-150 px-3 py-1 rounded-full flex items-center gap-1.5">
+                    <span class="status-dot status-active"></span>
+                    <span id="display-nickname" class="text-gray-700">별명</span>
+                </span>
+                <button onclick="leaveSession()" class="text-[10px] text-gray-400 hover:text-red-500 font-semibold underline">
+                    별명변경
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨테이너 -->
+    <main class="flex-1 flex items-center justify-center p-6">
+        
+        <!-- [1] 입장 뷰 (닉네임 입력 카드) -->
+        <div id="join-card" class="ip-card p-8 w-full max-w-md">
+            <div class="text-center mb-6">
+                <div class="flex justify-center mb-3">
+                    <div class="bg-blue-50 p-3.5 rounded-2xl">
+                        <i data-lucide="user-plus" class="w-8 h-8 text-[#0054a6]"></i>
+                    </div>
+                </div>
+                <h1 class="text-xl font-bold text-gray-800">클래스 입장하기</h1>
+                <p class="text-xs text-gray-500 mt-1">대시보드에 표시될 본인의 별명을 설정해 주세요.</p>
+            </div>
+
+            <form id="join-form" onsubmit="handleJoin(event)" class="space-y-4">
+                <div>
+                    <label class="block text-[10px] font-bold text-gray-500 uppercase mb-2 tracking-wide">사용할 별명 (공백제외 2~8자)</label>
+                    <input type="text" id="nickname-input" required minlength="2" maxlength="8"
+                           class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#0054a6] focus:ring-2 focus:ring-blue-100 transition-all text-sm font-semibold text-center"
+                           placeholder="예: 홍길동">
+                </div>
+                <button type="submit" 
+                        class="w-full py-3.5 btn-blue rounded-xl font-semibold text-sm shadow-md hover:shadow-lg btn-transition flex justify-center items-center gap-2">
+                    입장하기 <i data-lucide="door-open" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+
+        <!-- [2] 진도 트래킹 뷰 (중앙 카드) -->
+        <div id="track-card" class="hidden w-full max-w-md">
+            <div class="ip-card p-8 text-center space-y-8 fade-transition" id="card-content-area">
+                
+                <!-- 현재 진행 문항 표시부 -->
+                <div class="space-y-2">
+                    <span class="bg-blue-50 text-[#0054a6] text-[10px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider">
+                        Real-time Tracker
+                    </span>
+                    <h2 class="text-2xl font-black text-gray-800 tracking-tight mt-2" id="current-step-title">
+                        현재 1번 문항 진행 중
+                    </h2>
+                    <p class="text-xs text-gray-400" id="total-steps-subtitle">
+                        전체 10개 문항 중 1번째 단계
+                    </p>
+                </div>
+
+                <!-- 중앙 인터랙티브 진도 체크 영역 -->
+                <div class="py-6 flex flex-col items-center justify-center">
+                    
+                    <!-- 상태 아이콘/애니메이션 컴포넌트 -->
+                    <div id="status-icon-container" class="mb-6 flex justify-center items-center h-16">
+                        <!-- 대기 상태: 졸업캡 아이콘 -->
+                        <div id="state-icon-ready" class="bg-blue-50 p-4 rounded-full text-[#0054a6]">
+                            <i data-lucide="help-circle" class="w-10 h-10"></i>
+                        </div>
+                        <!-- 완료 상태: 체크마크 아이콘 -->
+                        <div id="state-icon-done" class="hidden bg-teal-50 p-4 rounded-full text-[#00b0b9] border border-teal-200">
+                            <i data-lucide="check-circle" class="w-10 h-10 animate-bounce"></i>
+                        </div>
+                    </div>
+
+                    <!-- 대형 확인 버튼 -->
+                    <button id="confirm-btn" onclick="submitProgress()"
+                            class="w-full max-w-[280px] py-5 rounded-2xl font-bold text-lg text-white btn-transition shadow-lg shadow-blue-500/10 flex justify-center items-center gap-2 check-btn-pulse btn-blue">
+                        이해했습니다! 확인
+                    </button>
+                    
+                    <p id="confirm-hint" class="text-[11px] text-gray-400 mt-4 font-medium">
+                        풀이를 완료하고 이해했다면 버튼을 눌러주세요.
+                    </p>
+                </div>
+
+                <!-- 하단 진행 상태 안내 -->
+                <div class="bg-gray-50 rounded-xl p-4 border border-gray-100 flex items-center justify-between text-xs">
+                    <span class="text-gray-500">전체 문항 완료율</span>
+                    <span class="font-bold text-gray-700" id="personal-progress-text">0 / 10 완료</span>
+                </div>
+            </div>
+            
+            <!-- 연결 상태 리마인더 -->
+            <div id="connection-warning" class="mt-4 text-center text-xs text-red-500 hidden flex items-center justify-center gap-1">
+                <i data-lucide="wifi-off" class="w-4 h-4"></i>
+                서버와 연결이 끊겼습니다. 복구 중...
+            </div>
+        </div>
+
+    </main>
+
+    <!-- 푸터 -->
+    <footer class="bg-white border-t border-[#e9ecef] py-4 text-center text-xs text-gray-400">
+        <p class="font-medium">© 2026 SyncStep Real-time Track.</p>
+    </footer>
+
+    <!-- JS 로직 -->
+    <script>
+        // 전역 상태 변수
+        let ws = null;
+        let nickname = "";
+        let currentStep = 1;
+        let totalSteps = 10;
+        let completedSteps = [];
+
+        // 로드 시 기존 닉네임 세션이 있으면 자동 입장
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            const savedNickname = sessionStorage.getItem("student_nickname");
+            if (savedNickname) {
+                nickname = savedNickname;
+                enterClass();
+            }
+        });
+
+        // 1. 입장 처리
+        function handleJoin(event) {
+            event.preventDefault();
+            const input = document.getElementById("nickname-input").value.trim();
+            if (input.length < 2 || input.length > 8) {
+                alert("별명은 2자 이상 8자 이하로 입력해 주세요.");
+                return;
+            }
+            nickname = input;
+            sessionStorage.setItem("student_nickname", nickname);
+            enterClass();
+        }
+
+        // 세션 나가기 / 별명 변경
+        function leaveSession() {
+            sessionStorage.removeItem("student_nickname");
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            document.getElementById("join-card").classList.remove("hidden");
+            document.getElementById("track-card").classList.add("hidden");
+            document.getElementById("user-info-bar").classList.add("hidden");
+            document.getElementById("nickname-input").value = "";
+            document.getElementById("nickname-input").focus();
+        }
+
+        // 입장 상태 전개 및 웹소켓 연결
+        function enterClass() {
+            document.getElementById("join-card").classList.add("hidden");
+            document.getElementById("track-card").classList.remove("hidden");
+            
+            document.getElementById("display-nickname").innerText = nickname;
+            document.getElementById("user-info-bar").classList.remove("hidden");
+            
+            connectWebSocket();
+        }
+
+        // 2. 수강생 웹소켓 통신
+        function connectWebSocket() {
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            const wsUrl = `${protocol}//${window.location.host}/ws/student/${encodeURIComponent(nickname)}`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                document.getElementById("connection-warning").classList.add("hidden");
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                
+                if (data.type === "sync") {
+                    currentStep = data.current_step;
+                    totalSteps = data.total_steps;
+                    completedSteps = data.completed;
+                    
+                    updateUI(false); // 초기 동기화 시 애니메이션 없이 업데이트
+                }
+                else if (data.type === "sync_config") {
+                    totalSteps = data.total_steps;
+                    currentStep = data.current_step;
+                    updateUI(false);
+                }
+                else if (data.type === "change_step") {
+                    currentStep = data.current_step;
+                    
+                    // 관리자가 문항 전환 시 Fade 애니메이션 적용
+                    animateStepTransition();
+                }
+                else if (data.type === "submit_success") {
+                    completedSteps = data.completed;
+                    setButtonState("done");
+                }
+            };
+
+            ws.onclose = () => {
+                document.getElementById("connection-warning").classList.remove("hidden");
+                // 3초 후 재연결 시도
+                setTimeout(() => {
+                    const saved = sessionStorage.getItem("student_nickname");
+                    if (saved) {
+                        connectWebSocket();
+                    }
+                }, 3000);
+            };
+
+            ws.onerror = (err) => {
+                console.error("웹소켓 오류:", err);
+            };
+        }
+
+        // 3. UI 갱신 함수
+        function updateUI(animate = false) {
+            document.getElementById("current-step-title").innerText = `현재 ${currentStep}번 문항 진행 중`;
+            document.getElementById("total-steps-subtitle").innerText = `전체 ${totalSteps}개 문항 중 ${currentStep}번째 단계`;
+            document.getElementById("personal-progress-text").innerText = `${completedSteps.length} / ${totalSteps} 완료`;
+
+            // 현재 스텝을 이미 완료했는지 체크
+            if (completedSteps.includes(currentStep)) {
+                setButtonState("done");
+            } else {
+                setButtonState("ready");
+            }
+        }
+
+        // 4. 문항 전환 시 부드러운 Fade-out/in 애니메이션
+        function animateStepTransition() {
+            const cardContent = document.getElementById("card-content-area");
+            
+            // Fade Out
+            cardContent.classList.add("fade-out");
+            
+            setTimeout(() => {
+                // UI 갱신 (데이터 적용)
+                updateUI(true);
+                
+                // Fade In
+                cardContent.classList.remove("fade-out");
+                cardContent.classList.add("fade-in");
+                
+                setTimeout(() => {
+                    cardContent.classList.remove("fade-in");
+                }, 300);
+            }, 300); // fade-transition CSS 속도와 동일하게 세팅
+        }
+
+        // 5. '확인' 버튼 전송
+        function submitProgress() {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                alert("서버와 연결이 원활하지 않습니다. 재연결을 시도해 주세요.");
+                return;
+            }
+
+            // 1단계: 로딩 스피너 작동
+            setButtonState("loading");
+
+            // 2단계: 서버로 전송
+            setTimeout(() => {
+                ws.send(JSON.stringify({
+                    type: "submit_progress",
+                    step: currentStep
+                }));
+            }, 400); // 부드러운 로딩 연출을 위한 0.4초 딜레이
+        }
+
+        // 6. 버튼 상태 제어 헬퍼
+        function setButtonState(state) {
+            const btn = document.getElementById("confirm-btn");
+            const hint = document.getElementById("confirm-hint");
+            const readyIcon = document.getElementById("state-icon-ready");
+            const doneIcon = document.getElementById("state-icon-done");
+
+            if (state === "ready") {
+                btn.disabled = false;
+                btn.className = "w-full max-w-[280px] py-5 rounded-2xl font-bold text-lg text-white btn-transition shadow-lg shadow-blue-500/10 flex justify-center items-center gap-2 check-btn-pulse btn-blue";
+                btn.innerHTML = `이해했습니다! 확인 <i data-lucide="check" class="w-5 h-5"></i>`;
+                hint.innerText = "풀이를 완료하고 이해했다면 버튼을 눌러주세요.";
+                hint.className = "text-[11px] text-gray-400 mt-4 font-medium";
+
+                readyIcon.classList.remove("hidden");
+                doneIcon.classList.add("hidden");
+            } 
+            else if (state === "loading") {
+                btn.disabled = true;
+                btn.className = "w-full max-w-[280px] py-5 rounded-2xl font-bold text-lg text-gray-500 bg-gray-100 border border-gray-200 flex justify-center items-center gap-2";
+                btn.innerHTML = `<span class="spinner"></span> 확인하는 중...`;
+                hint.innerText = "진도를 전송하고 있습니다.";
+            } 
+            else if (state === "done") {
+                btn.disabled = true;
+                btn.className = "w-full max-w-[280px] py-5 rounded-2xl font-bold text-lg text-white btn-transition flex justify-center items-center gap-2 btn-mint shadow-md";
+                btn.innerHTML = `제출 완료 <i data-lucide="check-circle-2" class="w-5 h-5"></i>`;
+                hint.innerText = "제출이 정상적으로 반영되었습니다. 다음 문항을 기다려 주세요.";
+                hint.className = "text-[11px] text-teal-600 mt-4 font-semibold";
+
+                readyIcon.classList.add("hidden");
+                doneIcon.classList.remove("hidden");
+            }
+
+            lucide.createIcons();
+        }
+    </script>
+</body>
+</html>

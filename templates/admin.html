@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SyncStep - 실시간 수강생 진도 트래킹 시스템 (관리자)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="/static/style.css">
+    <style>
+        /* Tailwind 설정 보완 */
+        .brand-text {
+            background: linear-gradient(135deg, var(--primary-blue), var(--accent-mint));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+    </style>
+</head>
+<body class="bg-[#F8F9FA] text-[#212529] min-h-screen flex flex-col">
+
+    <!-- 1. 로그인 오버레이 (admin / 1234) -->
+    <div id="login-overlay" class="fixed inset-0 bg-[#F8F9FA] z-50 flex items-center justify-center transition-all duration-500">
+        <div class="ip-card p-10 w-full max-w-md mx-4">
+            <div class="text-center mb-8">
+                <div class="flex justify-center mb-3">
+                    <div class="bg-blue-50 p-3 rounded-2xl">
+                        <i data-lucide="shield-check" class="w-10 h-10 text-[#0054a6]"></i>
+                    </div>
+                </div>
+                <h1 class="text-2xl font-bold brand-text tracking-tight">SyncStep Admin</h1>
+                <p class="text-sm text-gray-500 mt-1">실시간 진도 트래킹 관리자 로그인</p>
+            </div>
+            
+            <form id="login-form" onsubmit="handleLogin(event)" class="space-y-5">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 uppercase mb-2">관리자 아이디</label>
+                    <input type="text" id="admin-id" required
+                           class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#0054a6] focus:ring-2 focus:ring-blue-100 transition-all text-sm"
+                           placeholder="아이디를 입력하세요">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-600 uppercase mb-2">비밀번호</label>
+                    <input type="password" id="admin-pw" required
+                           class="w-full px-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#0054a6] focus:ring-2 focus:ring-blue-100 transition-all text-sm"
+                           placeholder="비밀번호를 입력하세요">
+                </div>
+                <div id="login-error" class="text-xs text-red-500 hidden flex items-center gap-1">
+                    <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                    아이디 또는 비밀번호가 올바르지 않습니다.
+                </div>
+                <button type="submit" 
+                        class="w-full py-3.5 btn-blue rounded-xl font-medium text-sm shadow-md hover:shadow-lg btn-transition flex justify-center items-center gap-2">
+                    로그인 <i data-lucide="arrow-right" class="w-4 h-4"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. 대시보드 메인 화면 -->
+    <div id="main-content" class="hidden flex-1 flex flex-col">
+        <!-- 상단 헤더 -->
+        <header class="bg-white border-b border-[#e9ecef] sticky top-0 z-30">
+            <div class="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <span class="bg-[#0054a6] text-white p-2 rounded-xl">
+                        <i data-lucide="activity" class="w-5 h-5"></i>
+                    </span>
+                    <div>
+                        <span class="font-bold text-lg brand-text">SyncStep</span>
+                        <span class="text-xs text-gray-400 ml-2 font-medium">실시간 트래킹 관리자</span>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2 text-sm text-gray-600 bg-gray-50 px-3 py-1.5 rounded-full border border-gray-100">
+                        <span class="status-dot status-active" id="connection-status-dot"></span>
+                        <span id="connection-status-text" class="font-medium text-xs">서버 연결됨</span>
+                    </div>
+                    <button onclick="handleLogout()" 
+                            class="text-xs font-semibold text-gray-500 hover:text-red-500 flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-red-50 transition-colors">
+                        <i data-lucide="log-out" class="w-4 h-4"></i> 로그아웃
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- 탭 네비게이션 -->
+        <nav class="bg-white border-b border-[#e9ecef]">
+            <div class="max-w-7xl mx-auto px-6 flex gap-8">
+                <button id="tab-dashboard-btn" onclick="switchTab('dashboard')"
+                        class="py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-active">
+                    <i data-lucide="layout-dashboard" class="w-4 h-4"></i> 실시간 대시보드
+                </button>
+                <button id="tab-config-btn" onclick="switchTab('config')"
+                        class="py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-inactive">
+                    <i data-lucide="settings" class="w-4 h-4"></i> 강의 설정
+                </button>
+            </div>
+        </nav>
+
+        <!-- 메인 콘텐츠 영역 -->
+        <main class="max-w-7xl mx-auto px-6 py-8 flex-1 w-full flex flex-col gap-6">
+
+            <!-- [1] 실시간 대시보드 탭 콘텐츠 -->
+            <section id="tab-dashboard" class="space-y-6 flex-1 flex flex-col">
+                <!-- 제어 및 요약 바 -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- 현재 문항 제어 카드 -->
+                    <div class="ip-card p-6 flex flex-col justify-between">
+                        <div class="flex justify-between items-start mb-4">
+                            <div>
+                                <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">현재 진도 제어</h3>
+                                <div class="text-2xl font-extrabold text-[#0054a6] mt-1" id="current-step-display">현재 -번 문항</div>
+                            </div>
+                            <span class="bg-blue-50 text-[#0054a6] text-xs font-semibold px-2.5 py-1 rounded-full">실시간 제어</span>
+                        </div>
+                        <div class="flex items-center gap-2 mt-4">
+                            <button onclick="changeStep('prev')" id="prev-step-btn"
+                                    class="flex-1 py-3 border border-gray-200 text-gray-600 rounded-xl hover:bg-gray-50 font-semibold text-sm flex justify-center items-center gap-1.5 btn-transition">
+                                <i data-lucide="chevron-left" class="w-4 h-4"></i> 이전 문항
+                            </button>
+                            <button onclick="changeStep('next')" id="next-step-btn"
+                                    class="flex-1 py-3 btn-blue rounded-xl font-semibold text-sm flex justify-center items-center gap-1.5 btn-transition shadow-sm">
+                                다음 문항으로 <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 진도 요약 카드 -->
+                    <div class="ip-card p-6 flex flex-col justify-between">
+                        <div>
+                            <div class="flex justify-between items-start mb-2">
+                                <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider">현재 문항 완료율</h3>
+                                <span class="bg-teal-50 text-[#00b0b9] text-xs font-semibold px-2.5 py-1 rounded-full" id="complete-ratio-tag">0%</span>
+                            </div>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span class="text-3xl font-extrabold text-gray-800" id="current-completed-count">0</span>
+                                <span class="text-gray-400 font-medium">/</span>
+                                <span class="text-gray-500 font-medium" id="current-active-count">0명 접속</span>
+                            </div>
+                        </div>
+                        <!-- 진행 바 -->
+                        <div class="w-full bg-gray-100 rounded-full h-2.5 mt-4 overflow-hidden">
+                            <div class="bg-gradient-to-r from-[#0054a6] to-[#00b0b9] h-2.5 rounded-full transition-all duration-500" id="step-progress-bar" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- 접속 현황 및 필터 카드 -->
+                    <div class="ip-card p-6 flex flex-col justify-between">
+                        <div>
+                            <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">수강생 필터링</h3>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-[10px] font-bold text-gray-400 uppercase mb-1">기준 문항</label>
+                                    <select id="filter-step" onchange="applyFilter()"
+                                            class="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs focus:outline-none focus:border-[#0054a6] bg-white">
+                                        <option value="current">현재 진행 문항</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-[10px] font-bold text-gray-400 uppercase mb-1">상태 필터</label>
+                                    <select id="filter-status" onchange="applyFilter()"
+                                            class="w-full px-3 py-2 rounded-lg border border-gray-200 text-xs focus:outline-none focus:border-[#0054a6] bg-white font-medium">
+                                        <option value="all">전체 수강생</option>
+                                        <option value="completed">완료한 사람</option>
+                                        <option value="incomplete">미완료한 사람</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-4 pt-3 border-t border-gray-100 flex justify-between items-center text-xs text-gray-500">
+                            <span>예상 정원: <strong id="expected-count" class="text-gray-700">0</strong>명</span>
+                            <span>미접속: <strong id="missing-count" class="text-gray-700">0</strong>명</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 실시간 테이블 영역 -->
+                <div class="ip-card p-6 flex-1 flex flex-col">
+                    <div class="flex justify-between items-center mb-4">
+                        <div class="flex items-center gap-2">
+                            <h2 class="text-base font-bold text-gray-800">실시간 진도 테이블</h2>
+                            <span class="text-xs text-gray-400">(각 문항별 완료 현황을 실시간으로 반영합니다)</span>
+                        </div>
+                        <div class="flex items-center gap-4 text-xs">
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 bg-teal-50 border border-[#00b0b9] rounded-md"></span> 완료</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 bg-white border border-gray-200 rounded-md"></span> 미완료</span>
+                            <span class="flex items-center gap-1.5"><span class="w-3 h-3 border-l-2 border-r-2 border-dashed border-[#0054a6]/40 bg-blue-50/30"></span> 현재 문항 열</span>
+                        </div>
+                    </div>
+
+                    <div class="table-container flex-1">
+                        <table class="table-dashboard" id="dashboard-table">
+                            <thead>
+                                <tr id="table-header-row">
+                                    <th class="sticky-col px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200 bg-white">수강생 별명</th>
+                                    <!-- JS에서 스텝 수 만큼 th 추가 -->
+                                </tr>
+                            </thead>
+                            <tbody id="table-body">
+                                <!-- JS에서 동적으로 수강생 행 추가 -->
+                            </tbody>
+                        </table>
+                    </div>
+                    
+                    <div id="no-students-msg" class="hidden py-16 text-center text-gray-400 flex flex-col items-center justify-center gap-2">
+                        <i data-lucide="users" class="w-12 h-12 text-gray-300"></i>
+                        <p class="font-medium text-sm">현재 접속한 수강생이 없습니다.</p>
+                        <p class="text-xs">수강생 페이지에서 별명을 입력하고 입장하면 목록에 나타납니다.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- [2] 강의 설정 탭 콘텐츠 -->
+            <section id="tab-config" class="hidden max-w-2xl mx-auto w-full space-y-6">
+                <div class="ip-card p-8">
+                    <div class="border-b border-gray-100 pb-5 mb-6">
+                        <h2 class="text-lg font-bold text-gray-800 flex items-center gap-2">
+                            <i data-lucide="sliders" class="w-5 h-5 text-[#0054a6]"></i>
+                            실시간 강의 환경 구성
+                        </h2>
+                        <p class="text-xs text-gray-500 mt-1">진행할 강의의 전체 스텝 수와 정원을 설정하고 실시간 동기화합니다.</p>
+                    </div>
+
+                    <form id="config-form" onsubmit="handleConfigSubmit(event)" class="space-y-6">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 uppercase mb-2">전체 진도 스텝 수 (1~50)</label>
+                                <div class="relative">
+                                    <input type="number" id="input-total-steps" min="1" max="50" required
+                                           class="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#0054a6] focus:ring-2 focus:ring-blue-100 transition-all text-sm font-semibold"
+                                           placeholder="예: 10">
+                                    <div class="absolute left-3.5 top-3.5 text-gray-400">
+                                        <i data-lucide="layers" class="w-4 h-4"></i>
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-gray-400 mt-1.5">대시보드 테이블의 가로 열 수 및 수강생의 전체 진도 스텝 수입니다.</p>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-gray-600 uppercase mb-2">예상 수강생 수</label>
+                                <div class="relative">
+                                    <input type="number" id="input-expected-students" min="1" required
+                                           class="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 focus:outline-none focus:border-[#0054a6] focus:ring-2 focus:ring-blue-100 transition-all text-sm font-semibold"
+                                           placeholder="예: 20">
+                                    <div class="absolute left-3.5 top-3.5 text-gray-400">
+                                        <i data-lucide="users-2" class="w-4 h-4"></i>
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-gray-400 mt-1.5">미참석 인원을 계산하고 정원 대비 진도를 추적하기 위해 활용됩니다.</p>
+                            </div>
+                        </div>
+
+                        <div class="pt-4 border-t border-gray-100 flex items-center justify-between gap-4">
+                            <button type="button" onclick="confirmResetAll()"
+                                    class="px-4 py-3 border border-red-200 text-red-500 rounded-xl hover:bg-red-50 font-semibold text-xs btn-transition flex items-center gap-1.5">
+                                <i data-lucide="trash-2" class="w-4.5 h-4.5"></i> 전체 데이터 초기화
+                            </button>
+                            <button type="submit" 
+                                    class="px-6 py-3.5 btn-blue rounded-xl font-semibold text-sm shadow-md hover:shadow-lg btn-transition flex items-center gap-2">
+                                <i data-lucide="save" class="w-4.5 h-4.5"></i> 설정 저장 및 실시간 적용
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- 푸터 -->
+    <footer class="bg-white border-t border-[#e9ecef] py-6 text-center text-xs text-gray-400">
+        <p class="font-medium">© 2026 SyncStep Real-time Track. All rights reserved.</p>
+    </footer>
+
+    <!-- 알림용 토스트 메시지 -->
+    <div id="toast" class="fixed bottom-5 right-5 bg-gray-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-50 text-xs">
+        <i data-lucide="check-circle" class="text-teal-400 w-4 h-4" id="toast-icon"></i>
+        <span id="toast-msg">설정이 정상적으로 저장되었습니다.</span>
+    </div>
+
+    <!-- JS 로직 -->
+    <script>
+        // 전역 상태 변수
+        let ws = null;
+        let adminData = {
+            config: { total_steps: 10, expected_students: 5, current_step: 1 },
+            students: [],
+            active_count: 0
+        };
+        let isTabChanging = false;
+
+        // 로드 시 로그인 상태 체크
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            if (sessionStorage.getItem("admin_logged_in") === "true") {
+                showDashboard();
+            }
+        });
+
+        // 1. 로그인 처리
+        function handleLogin(event) {
+            event.preventDefault();
+            const id = document.getElementById("admin-id").value;
+            const pw = document.getElementById("admin-pw").value;
+            const errDiv = document.getElementById("login-error");
+
+            if (id === "admin" && pw === "1234") {
+                sessionStorage.setItem("admin_logged_in", "true");
+                errDiv.classList.add("hidden");
+                showDashboard();
+                showToast("로그인 성공!", "check-circle", "teal");
+            } else {
+                errDiv.classList.remove("hidden");
+                document.getElementById("admin-pw").value = "";
+                document.getElementById("admin-pw").focus();
+            }
+        }
+
+        // 로그아웃 처리
+        function handleLogout() {
+            sessionStorage.removeItem("admin_logged_in");
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            document.getElementById("login-overlay").style.transform = "translateY(0)";
+            document.getElementById("login-overlay").classList.remove("hidden");
+            document.getElementById("main-content").classList.add("hidden");
+        }
+
+        // 로그인 성공 후 화면 활성화 및 웹소켓 연결
+        function showDashboard() {
+            document.getElementById("login-overlay").style.transform = "translateY(-100%)";
+            setTimeout(() => {
+                document.getElementById("login-overlay").classList.add("hidden");
+            }, 500);
+            document.getElementById("main-content").classList.remove("hidden");
+            
+            // 웹소켓 연결 시작
+            connectWebSocket();
+        }
+
+        // 2. 웹소켓 통신 설정
+        function connectWebSocket() {
+            const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+            const wsUrl = `${protocol}//${window.location.host}/ws/admin`;
+            
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                document.getElementById("connection-status-dot").className = "status-dot status-active";
+                document.getElementById("connection-status-text").innerText = "서버 연결됨";
+                document.getElementById("connection-status-text").className = "font-medium text-xs text-green-600";
+            };
+
+            ws.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.type === "admin_sync") {
+                    adminData = data;
+                    syncDashboardUI();
+                }
+            };
+
+            ws.onclose = () => {
+                document.getElementById("connection-status-dot").className = "status-dot status-inactive";
+                document.getElementById("connection-status-text").innerText = "연결 끊김 (재접속 시도)";
+                document.getElementById("connection-status-text").className = "font-medium text-xs text-red-500";
+                
+                // 3초 후 재연결 시도
+                setTimeout(() => {
+                    if (sessionStorage.getItem("admin_logged_in") === "true") {
+                        connectWebSocket();
+                    }
+                }, 3000);
+            };
+
+            ws.onerror = (err) => {
+                console.error("웹소켓 에러: ", err);
+            };
+        }
+
+        // 3. 탭 전환 기능
+        function switchTab(tabName) {
+            const dashBtn = document.getElementById("tab-dashboard-btn");
+            const confBtn = document.getElementById("tab-config-btn");
+            const dashSec = document.getElementById("tab-dashboard");
+            const confSec = document.getElementById("tab-config");
+
+            if (tabName === 'dashboard') {
+                dashBtn.className = "py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-active";
+                confBtn.className = "py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-inactive";
+                dashSec.classList.remove("hidden");
+                confSec.classList.add("hidden");
+                // 탭 진입 시 테이블 구조 재정렬
+                syncDashboardUI();
+            } else {
+                dashBtn.className = "py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-inactive";
+                confBtn.className = "py-4 border-b-2 font-medium text-sm flex items-center gap-2 btn-transition tab-active";
+                dashSec.classList.add("hidden");
+                confSec.classList.remove("hidden");
+                
+                // 설정 데이터 폼에 세팅
+                document.getElementById("input-total-steps").value = adminData.config.total_steps;
+                document.getElementById("input-expected-students").value = adminData.config.expected_students;
+            }
+            lucide.createIcons();
+        }
+
+        // 4. 대시보드 UI 그리기 & 동기화
+        function syncDashboardUI() {
+            const config = adminData.config;
+            const studentsList = adminData.students;
+            
+            // [1] 상단 카드 정보 반영
+            document.getElementById("current-step-display").innerText = `현재 ${config.current_step}번 문항`;
+            
+            // 필터용 기준 문항 셀렉트박스 동적 옵션 생성 (기존값 유지하며)
+            const filterSelect = document.getElementById("filter-step");
+            const prevSelectedVal = filterSelect.value;
+            filterSelect.innerHTML = `<option value="current">현재 진행 문항 (${config.current_step}번)</option>`;
+            for (let i = 1; i <= config.total_steps; i++) {
+                const opt = document.createElement("option");
+                opt.value = i;
+                opt.innerText = `${i}번 문항`;
+                filterSelect.appendChild(opt);
+            }
+            if (prevSelectedVal && prevSelectedVal !== "current" && parseInt(prevSelectedVal) <= config.total_steps) {
+                filterSelect.value = prevSelectedVal;
+            }
+
+            // 현재 문항을 완료한 학생 수 계산
+            const targetStep = getFilterTargetStep();
+            const currentCompletedCount = studentsList.filter(s => s.completed_steps.includes(targetStep)).length;
+            const currentActiveCount = adminData.active_count;
+
+            document.getElementById("current-completed-count").innerText = currentCompletedCount;
+            document.getElementById("current-active-count").innerText = `${currentActiveCount}명 접속`;
+            
+            // 완료율 및 게이지 바 반영
+            const ratio = currentActiveCount > 0 ? Math.round((currentCompletedCount / currentActiveCount) * 100) : 0;
+            document.getElementById("complete-ratio-tag").innerText = `${ratio}%`;
+            document.getElementById("step-progress-bar").style.width = `${ratio}%`;
+
+            // 예상 인원 및 미접속자 계산
+            document.getElementById("expected-count").innerText = config.expected_students;
+            const missing = Math.max(0, config.expected_students - currentActiveCount);
+            document.getElementById("missing-count").innerText = missing;
+
+            // [2] 테이블 헤더 생성 (1부터 total_steps까지)
+            const headerRow = document.getElementById("table-header-row");
+            // 닉네임 셀 제외한 이전 헤더들 삭제 후 재생성
+            while (headerRow.children.length > 1) {
+                headerRow.removeChild(headerRow.lastChild);
+            }
+            for (let i = 1; i <= config.total_steps; i++) {
+                const th = document.createElement("th");
+                th.className = "px-3 py-3.5 text-center text-xs font-semibold text-gray-500 border-b border-gray-200";
+                
+                // 현재 문항 열에 특별 표시
+                if (i === config.current_step) {
+                    th.className += " border-l-2 border-r-2 border-dashed border-[#0054a6]/40 bg-blue-50/30 text-[#0054a6]";
+                    th.innerHTML = `<span class="bg-blue-100 text-[#0054a6] px-2 py-0.5 rounded-full text-[10px]">${i}</span>`;
+                } else {
+                    th.innerText = `${i}`;
+                }
+                headerRow.appendChild(th);
+            }
+
+            // [3] 테이블 본문 생성 (수강생별 행)
+            const tableBody = document.getElementById("table-body");
+            tableBody.innerHTML = "";
+
+            if (studentsList.length === 0) {
+                document.getElementById("no-students-msg").classList.remove("hidden");
+                document.getElementById("dashboard-table").classList.add("hidden");
+                return;
+            } else {
+                document.getElementById("no-students-msg").classList.add("hidden");
+                document.getElementById("dashboard-table").classList.remove("hidden");
+            }
+
+            // 현재 적용되어 있는 필터 기준 수집
+            const filterStatusVal = document.getElementById("filter-status").value;
+
+            studentsList.forEach(student => {
+                // 필터 체크
+                const isCompletedTarget = student.completed_steps.includes(targetStep);
+                if (filterStatusVal === "completed" && !isCompletedTarget) return;
+                if (filterStatusVal === "incomplete" && isCompletedTarget) return;
+
+                const tr = document.createElement("tr");
+                tr.className = "hover:bg-gray-50/50 transition-colors";
+
+                // 첫 번째 열 (닉네임 + 활성 상태)
+                const tdName = document.createElement("td");
+                tdName.className = "sticky-col px-6 py-4 whitespace-nowrap border-b border-gray-100 flex items-center gap-2 bg-white";
+                
+                const dot = document.createElement("span");
+                dot.className = `status-dot ${student.is_active ? 'status-active' : 'status-inactive'}`;
+                
+                const spanName = document.createElement("span");
+                spanName.className = `text-sm font-semibold ${student.is_active ? 'text-gray-800' : 'text-gray-400'}`;
+                spanName.innerText = student.nickname;
+
+                tdName.appendChild(dot);
+                tdName.appendChild(spanName);
+                tr.appendChild(tdName);
+
+                // 스텝별 진도 열 생성
+                for (let i = 1; i <= config.total_steps; i++) {
+                    const tdStep = document.createElement("td");
+                    tdStep.className = "step-cell px-3 py-4 border-b border-gray-100";
+                    
+                    // 현재 문항 열에 하이라이트 배경
+                    if (i === config.current_step) {
+                        tdStep.className += " border-l-2 border-r-2 border-dashed border-[#0054a6]/20 bg-blue-50/10";
+                    }
+
+                    if (student.completed_steps.includes(i)) {
+                        tdStep.className += " step-completed";
+                        tdStep.innerHTML = `<span class="step-check-icon"><i data-lucide="check" class="w-3.5 h-3.5"></i></span>`;
+                    }
+                    tr.appendChild(tdStep);
+                }
+
+                tableBody.appendChild(tr);
+            });
+
+            // Lucide 아이콘 새로 적용
+            lucide.createIcons();
+        }
+
+        // 필터 대상 단계 번호 수치화 함수
+        function getFilterTargetStep() {
+            const val = document.getElementById("filter-step").value;
+            if (val === "current") {
+                return adminData.config.current_step;
+            }
+            return parseInt(val);
+        }
+
+        // 필터 설정이 바뀔 때 호출
+        function applyFilter() {
+            syncDashboardUI();
+        }
+
+        // 5. 강의 설정 제출
+        function handleConfigSubmit(event) {
+            event.preventDefault();
+            const totalSteps = parseInt(document.getElementById("input-total-steps").value);
+            const expectedStudents = parseInt(document.getElementById("input-expected-students").value);
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({
+                    type: "update_config",
+                    total_steps: totalSteps,
+                    expected_students: expectedStudents
+                }));
+                showToast("강의 설정이 업데이트되고 실시간 동기화되었습니다.", "check-circle", "teal");
+                switchTab('dashboard');
+            } else {
+                showToast("서버와 연결되어 있지 않습니다.", "alert-triangle", "red");
+            }
+        }
+
+        // 6. 진도 전환 제어 (이전 / 다음)
+        function changeStep(direction) {
+            if (!ws || ws.readyState !== WebSocket.OPEN) {
+                showToast("서버와 연결되어 있지 않습니다.", "alert-triangle", "red");
+                return;
+            }
+
+            if (direction === 'next') {
+                if (adminData.config.current_step >= adminData.config.total_steps) {
+                    showToast("이미 마지막 문항입니다.", "info", "blue");
+                    return;
+                }
+                ws.send(JSON.stringify({ type: "next_step" }));
+                showToast(`${adminData.config.current_step + 1}번 문항으로 전환했습니다.`, "arrow-right", "blue");
+            } else {
+                if (adminData.config.current_step <= 1) {
+                    showToast("첫 번째 문항입니다.", "info", "blue");
+                    return;
+                }
+                ws.send(JSON.stringify({ type: "prev_step" }));
+                showToast(`${adminData.config.current_step - 1}번 문항으로 전환했습니다.`, "arrow-left", "blue");
+            }
+        }
+
+        // 7. 전체 데이터 초기화 처리
+        function confirmResetAll() {
+            if (confirm("정말 모든 수강생 데이터와 진도를 초기화하시겠습니까?\n이 작업은 되돌릴 수 없습니다.")) {
+                fetch("/api/reset", { method: "POST" })
+                    .then(res => res.json())
+                    .then(data => {
+                        showToast(data.message, "trash-2", "teal");
+                        switchTab('dashboard');
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        showToast("초기화 중 에러가 발생했습니다.", "alert-circle", "red");
+                    });
+            }
+        }
+
+        // 토스트 출력 함수
+        function showToast(message, iconName = "check-circle", color = "teal") {
+            const toast = document.getElementById("toast");
+            const toastMsg = document.getElementById("toast-msg");
+            const toastIcon = document.getElementById("toast-icon");
+            
+            toastMsg.innerText = message;
+            toastIcon.setAttribute("data-lucide", iconName);
+            
+            // 색상 테마 매핑
+            if (color === "red") {
+                toast.className = "fixed bottom-5 right-5 bg-red-600 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2 transform translate-y-0 opacity-100 transition-all duration-300 z-50 text-xs";
+            } else if (color === "blue") {
+                toast.className = "fixed bottom-5 right-5 bg-[#0054a6] text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2 transform translate-y-0 opacity-100 transition-all duration-300 z-50 text-xs";
+            } else {
+                toast.className = "fixed bottom-5 right-5 bg-[#00b0b9] text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2 transform translate-y-0 opacity-100 transition-all duration-300 z-50 text-xs";
+            }
+            
+            lucide.createIcons();
+
+            // 3초 후 닫기
+            setTimeout(() => {
+                toast.className = "fixed bottom-5 right-5 bg-gray-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2 transform translate-y-20 opacity-0 transition-all duration-300 z-50 text-xs";
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
